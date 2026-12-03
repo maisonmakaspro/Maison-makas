@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show SupabaseClient;
 
 import '../canli_takip.dart';
 import '../salon.dart';
+import '../ses/ses.dart';
 import 'ekip_ekrani.dart';
 import 'hazirlik_karti.dart';
 import 'hizmetler_ekrani.dart';
@@ -103,6 +104,7 @@ class _ProKabukState extends State<ProKabuk> with WidgetsBindingObserver {
       return;
     }
     MaisonBildirim.izinIste();
+    MaisonSes.hazirla();
     _dinleyici = SalonDinleyici(
       istemci: istemci,
       salonId: widget.salon.id,
@@ -115,6 +117,7 @@ class _ProKabukState extends State<ProKabuk> with WidgetsBindingObserver {
         if (!mounted) {
           return;
         }
+        MaisonSes.cal(); // Yalnız web'de (kasadaki PC) çalar; telefonda sistem bildirimi sesi yeter.
         if (_onde) {
           // Uygulama açıkken de bildirim gösterilir: ses çalar, kayıt kaçmaz.
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$baslik · $metin')));

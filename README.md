@@ -73,6 +73,9 @@ Adres: https://maisonmakaspro.github.io/Maison-makas/pro/ (GitHub Pages `docs/` 
 - `apps/pro/web/` web kabuğunu (`index.html`, `manifest.json`, simgeler) içerir.
 - Uzaktan bildirim ve yerel bildirim yalnız Android/iOS'ta çalışır (`push.dart` ve `bildirim.dart` web'de kapalı).
   Web'de yeni randevular sayfa açıkken canlı düşer; sayfa kapalıyken bildirim gelmez.
+  Yeni randevu ya da müşteri iptali gelince web'de kısa bir zil sesi çalar (`apps/pro/lib/ses/`, ses dosyası yok,
+  tarayıcının ses motoruyla üretilir). Tarayıcılar sayfa hiç tıklanmadan ses çaldırmaz; uygulama açıldıktan sonra
+  ekrana bir kez tıklamak yeter.
 - Yayın: depoya `ci/web-yayinla.istek` dosyası konunca bir sonraki derleme (`ci/derle.sh`, adım 4b) web sürümünü
   derler, `docs/pro/` içine yazar ve istek dosyasını siler. Dosya yoksa derleme web'e dokunmaz.
   Web derlenemezse APK derlemesi yine sürer; ayrıntı `derleme-raporu` dalında `pro-8-web.txt` dosyasındadır.
