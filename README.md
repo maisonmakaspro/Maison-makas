@@ -65,6 +65,18 @@ Her derlemenin sonunda:
 - Ayrıntılar `derleme-raporu` dalına tek commit olarak yazılır: Flutter sürümü, `flutter analyze` ve
   `flutter test` çıktıları, APK bilgileri, emülatör ekran görüntüleri ve logcat. Bu dal derleme başlatmaz.
 
+### Web sürümü (kasadaki PC)
+
+Makas Pro, tarayıcıda da çalışır; PC'de Chrome'dan "Yükle" denince masaüstü uygulaması gibi durur.
+Adres: https://maisonmakaspro.github.io/Maison-makas/pro/ (GitHub Pages `docs/` klasöründen yayın yapar).
+
+- `apps/pro/web/` web kabuğunu (`index.html`, `manifest.json`, simgeler) içerir.
+- Uzaktan bildirim ve yerel bildirim yalnız Android/iOS'ta çalışır (`push.dart` ve `bildirim.dart` web'de kapalı).
+  Web'de yeni randevular sayfa açıkken canlı düşer; sayfa kapalıyken bildirim gelmez.
+- Yayın: depoya `ci/web-yayinla.istek` dosyası konunca bir sonraki derleme (`ci/derle.sh`, adım 4b) web sürümünü
+  derler, `docs/pro/` içine yazar ve istek dosyasını siler. Dosya yoksa derleme web'e dokunmaz.
+  Web derlenemezse APK derlemesi yine sürer; ayrıntı `derleme-raporu` dalında `pro-8-web.txt` dosyasındadır.
+
 ### Emülatör duman testi
 
 `ci/emulator-testi.sh` iki APK'yı bir Android emülatöründe açar, giriş ekranına geçer ve yanlış bir şifreyle
@@ -142,7 +154,11 @@ Hesaplar, salonlar ve randevular Supabase'te durur (proje: `fhxwtfefinoaetlpxbpr
   - Maison Makas açıkken: salon randevuyu iptal ederse müşteriye bildirim gelir.
 - **Uygulama kapalıyken bildirim** Firebase Cloud Messaging iledir (şimdilik Android):
   - Telefon, giriş yapılınca bildirim jetonunu `bildirim_jetonu_kaydet` ile hesaba yazar; çıkışta siler (0007).
-  - Randevu alınınca ya da iptal edilince uygulama bildirim fonksiyonunu çağırır. Kaynağı
+  - Randevu iptal edilince Makas Pro bildirim fonksiyonunu çağırır. **Yeni randevuda ise fonksiyonu veritabanı çağırır**
+    (`randevular` tablosunda `randevu_yeni_bildir` tetikleyicisi, `pg_net` ile; 20261128190000): müşteri QR sayfasından
+    ya da uygulamadan randevu alınca salon sahibine ve ustaya bildirim gider. Tetikleyici çağrısında giriş yoktur;
+    fonksiyon servis anahtarıyla yalnız service_role'ün çalıştırabildiği `randevu_bildirimi_sistem`'i çağırır
+    (yalnız yeni oluşmuş randevu, her randevu için en çok bir bildirim). Kaynağı
     `supabase/functions/randevu-bildirimi/index.ts`; Supabase'te **`smart-function`** adıyla kurulu (`MaisonPush.fonksiyon`).
     Fonksiyon kime ne gideceğini çağıranın yetkisiyle `randevu_bildirimi_hazirla`'ya sorar (her olay bir kez)
     ve Firebase'e gönderir: yeni randevu ve müşteri iptali salon sahibine ve ustaya (Makas Pro), salonun iptali

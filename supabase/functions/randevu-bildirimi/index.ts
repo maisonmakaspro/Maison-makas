@@ -1,8 +1,13 @@
 // Maison Makas · randevu-bildirimi (Supabase Edge Function)
 //
-// Uygulama, randevu alındıktan ya da iptal edildikten sonra bu fonksiyonu { "randevu": "<id>" } ile çağırır.
-// Fonksiyon kime ne gideceğini veritabanına sorar (randevu_bildirimi_hazirla — çağıranın yetkisiyle)
-// ve bildirimi Firebase Cloud Messaging ile gönderir. Uygulama kapalı olsa da telefon bildirimi gösterir.
+// İki yoldan çağrılır:
+//  1) Uygulama, randevu iptal edilince { "randevu": "<id>" } ile çağırır. Fonksiyon kime ne gideceğini
+//     veritabanına çağıranın yetkisiyle sorar (randevu_bildirimi_hazirla).
+//  2) Veritabanı, yeni bir web (QR) ya da uygulama randevusu yazılınca { "randevu": "<id>", "kaynak": "tetik" }
+//     ile çağırır (randevular tablosundaki randevu_yeni_bildir tetikleyicisi). Bu yolda giriş gerekmez;
+//     fonksiyon servis anahtarıyla randevu_bildirimi_sistem'i çağırır. O yalnız yeni oluşmuş bir randevu için
+//     ve her randevu için en çok bir kez bildirim hazırlar, bu yüzden dışarıdan çağrılması zarar vermez.
+// Bildirim Firebase Cloud Messaging ile gönderilir. Uygulama kapalı olsa da telefon bildirimi gösterir.
 //
 // Gereken sır (Edge Functions → Secrets): FIREBASE_SERVICE_ACCOUNT = Firebase'den indirilen
 // hizmet hesabı .json dosyasının tamamı. Bu sır yalnız Supabase'te durur; koda ve depoya yazılmaz.
@@ -130,42 +135,8 @@ function yanitla(veri: unknown, durum = 200): Response {
   return new Response(JSON.stringify(veri), { status: durum, headers: { 'Content-Type': 'application/json' } });
 }
 
-Deno.serve(async (istek) => {
-  if (istek.method !== 'POST') return yanitla({ hata: 'Yalnız POST' }, 405);
-
-  const yetki = istek.headers.get('Authorization');
-  const apikey = istek.headers.get('apikey') ?? Deno.env.get('SUPABASE_ANON_KEY');
-  if (!yetki || !apikey) return yanitla({ hata: 'Giriş gerekli' }, 401);
-
-  let randevu: unknown;
-  try {
-    randevu = (await istek.json())?.randevu;
-  } catch {
-    return yanitla({ hata: 'Geçersiz istek' }, 400);
-  }
-  if (typeof randevu !== 'string' || !/^[0-9a-f-]{36}$/i.test(randevu)) {
-    return yanitla({ hata: 'Randevu kimliği eksik' }, 400);
-  }
-
-  // Sır yoksa olay "gönderildi" işaretlenmesin diye önce bakılır.
-  const hesapMetni = Deno.env.get('FIREBASE_SERVICE_ACCOUNT');
-  if (!hesapMetni) return yanitla({ hata: 'FIREBASE_SERVICE_ACCOUNT sırrı eklenmemiş' }, 500);
-  let hesap: HizmetHesabi;
-  try {
-    hesap = JSON.parse(hesapMetni);
-  } catch {
-    return yanitla({ hata: 'FIREBASE_SERVICE_ACCOUNT geçerli bir JSON değil' }, 500);
-  }
-
-  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, apikey, {
-    global: { headers: { Authorization: yetki } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data, error } = await supabase.rpc('randevu_bildirimi_hazirla', { p_randevu: randevu });
-  if (error) return yanitla({ hata: error.message }, 400);
-  const h = data as Hazirlik | null;
-  if (!h || h.alicilar.length === 0) return yanitla({ gonderilen: 0, toplam: 0 });
-
+/** Hazırlanan bildirimi alıcıların telefonlarına gönderir. */
+async function gonder(h: Hazirlik, hesap: HizmetHesabi): Promise<Response> {
   const anahtar = await erisimAnahtari(hesap);
   const sonuclar = await Promise.all(h.alicilar.map(async (a) => {
     const { baslik, govde } = metin(h, a.dil === 'en' ? 'en' : 'tr');
@@ -189,4 +160,56 @@ Deno.serve(async (istek) => {
     return yanit.ok;
   }));
   return yanitla({ gonderilen: sonuclar.filter(Boolean).length, toplam: sonuclar.length });
+}
+
+Deno.serve(async (istek) => {
+  if (istek.method !== 'POST') return yanitla({ hata: 'Yalnız POST' }, 405);
+
+  let govde: { randevu?: unknown; kaynak?: unknown };
+  try {
+    govde = await istek.json();
+  } catch {
+    return yanitla({ hata: 'Geçersiz istek' }, 400);
+  }
+  const randevu = govde?.randevu;
+  if (typeof randevu !== 'string' || !/^[0-9a-f-]{36}$/i.test(randevu)) {
+    return yanitla({ hata: 'Randevu kimliği eksik' }, 400);
+  }
+  const tetik = govde?.kaynak === 'tetik';
+
+  const yetki = istek.headers.get('Authorization');
+  const apikey = istek.headers.get('apikey') ?? Deno.env.get('SUPABASE_ANON_KEY');
+  if (!tetik && (!yetki || !apikey)) return yanitla({ hata: 'Giriş gerekli' }, 401);
+
+  // Sır yoksa olay "gönderildi" işaretlenmesin diye önce bakılır.
+  const hesapMetni = Deno.env.get('FIREBASE_SERVICE_ACCOUNT');
+  if (!hesapMetni) return yanitla({ hata: 'FIREBASE_SERVICE_ACCOUNT sırrı eklenmemiş' }, 500);
+  let hesap: HizmetHesabi;
+  try {
+    hesap = JSON.parse(hesapMetni);
+  } catch {
+    return yanitla({ hata: 'FIREBASE_SERVICE_ACCOUNT geçerli bir JSON değil' }, 500);
+  }
+
+  let hazir: { data: unknown; error: { message: string } | null };
+  if (tetik) {
+    // Veritabanı tetikleyicisi: giriş yok, servis anahtarıyla yalnız "yeni randevu" hazırlanır.
+    const servis = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!servis) return yanitla({ hata: 'SUPABASE_SERVICE_ROLE_KEY yok' }, 500);
+    const supabase = createClient(Deno.env.get('SUPABASE_URL')!, servis, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    hazir = await supabase.rpc('randevu_bildirimi_sistem', { p_randevu: randevu });
+  } else {
+    const supabase = createClient(Deno.env.get('SUPABASE_URL')!, apikey!, {
+      global: { headers: { Authorization: yetki! } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    hazir = await supabase.rpc('randevu_bildirimi_hazirla', { p_randevu: randevu });
+  }
+  if (hazir.error) return yanitla({ hata: hazir.error.message }, 400);
+  const h = hazir.data as Hazirlik | null;
+  if (!h || h.alicilar.length === 0) return yanitla({ gonderilen: 0, toplam: 0 });
+
+  return await gonder(h, hesap);
 });

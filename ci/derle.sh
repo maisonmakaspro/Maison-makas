@@ -161,6 +161,47 @@ derle() {
   cp "apps/$dizin/build/app/outputs/flutter-apk/app-release.apk" "cikti/$dosya-$NO.apk"
   echo "::endgroup::"
 }
+# 4b) Web sürümü (kasadaki PC / sekreter için). Yalnız ci/web-yayinla.istek dosyası depodaysa çalışır.
+#     Derlemeyi hiçbir zaman durdurmaz. Başarılıysa sürüm docs/pro klasörüne yazılır (GitHub Pages:
+#     https://maisonmakaspro.github.io/Maison-makas/pro/) ve istek dosyası silinir; sonraki derlemeler web'e dokunmaz.
+web_yayinla() {
+  if ! (
+    set -e
+    cd "$KOK/apps/pro"
+    flutter pub get
+    flutter build web --release --base-href /Maison-makas/pro/
+  ) > "$RAPOR/pro-8-web.txt" 2>&1; then
+    tail -30 "$RAPOR/pro-8-web.txt" || true
+    echo "::warning::Web sürümü derlenemedi (ayrıntı derleme-raporu dalında: pro-8-web.txt)."
+    return 0
+  fi
+  tail -5 "$RAPOR/pro-8-web.txt" || true
+  if [ ! -f "$KOK/apps/pro/build/web/index.html" ]; then
+    echo "::warning::Web çıktısında index.html yok; yayınlanmadı."
+    return 0
+  fi
+  rm -rf "$KOK/docs/pro"
+  mkdir -p "$KOK/docs/pro"
+  cp -r "$KOK/apps/pro/build/web/." "$KOK/docs/pro/"
+  git rm -q --ignore-unmatch -- ci/web-yayinla.istek || true
+  rm -f "$KOK/ci/web-yayinla.istek"
+  git add -A docs/pro
+  git commit -q -m "Makas Pro web sürümü yayınlandı [skip ci]" || true
+  if git push -q origin "HEAD:$DAL"; then
+    echo "Web sürümü yayınlandı: https://maisonmakaspro.github.io/Maison-makas/pro/"
+    ozet ""
+    ozet "**Web sürümü yayınlandı:** https://maisonmakaspro.github.io/Maison-makas/pro/"
+  else
+    echo "::warning::Web sürümü depoya yazılamadı (docs/pro)."
+  fi
+  return 0
+}
+if [ -f ci/web-yayinla.istek ]; then
+  echo "::group::Web sürümü"
+  web_yayinla || true
+  echo "::endgroup::"
+fi
+
 derle pro makas-pro
 
 # 5) İmza ve paket bilgisi. İmza beklenen anahtar değilse derleme durur:
