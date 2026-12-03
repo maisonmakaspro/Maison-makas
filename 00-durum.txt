@@ -1,0 +1,4 @@
+derleme: #43
+durum: basarili
+tarih: 2026-12-03T11:39:43Z
+commit: 384e5d9e119385cbde4e55c3da31e82553b7dca4
